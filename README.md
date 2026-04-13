@@ -23,7 +23,7 @@ On Binance `XAUUSDT`, the weekend problem is straightforward:
 - the perp keeps trading
 - any movement creates a premium against the frozen index
 - that premium inflates the funding rate
-- longs pay that inflated funding every 8 hours
+- longs pay that inflated funding every 4 hours
 
 Because longs know they will pay this elevated funding, the perp price trades **below** the market's actual gold view by the present value of the remaining carry cost. The discount is largest early Saturday (avg 30–60 bps) and shrinks toward zero as reopen approaches.
 
@@ -106,7 +106,7 @@ One adjustment, but it is large:
 
 - **Funding strip**: adds back the projected cumulative funding cost from now until Sunday reopen. Uses a **historical decay curve** rather than assuming the current rate persists flat.
 
-The decay curve is built by recording the average funding rate at each 8-hour settlement bucket across past weekends, indexed by hours-to-reopen. For a live projection, the model scales the current observed rate by the ratio of the historical average at each future settlement relative to the historical average at the current position in the weekend.
+The decay curve is built by recording the average funding rate at each 4-hour settlement bucket across past weekends, indexed by hours-to-reopen. For a live projection, the model scales the current observed rate by the ratio of the historical average at each future settlement relative to the historical average at the current position in the weekend.
 
 This captures the empirical pattern: funding is highest right after the index freezes on Friday night and compresses toward zero as reopen approaches. A flat-rate assumption systematically overstates cumulative funding early in the weekend.
 
@@ -127,8 +127,8 @@ xyz:GOLD funding rate = 0.000006 per hour (5.3% APR)
 Hours to reopen       = 26
 
 Binance XAUUSDT mark  = $4,718.50
-Binance funding rate  = 0.0008 per 8h period (87.6% APR)
-Decay curve projects 3 remaining periods at rates: 0.0008, 0.0006, 0.0003
+Binance funding rate  = 0.0004 per 4h period (87.6% APR)
+Decay curve projects 6 remaining periods at rates: 0.0004, 0.00035, 0.0003, 0.00025, 0.0002, 0.00015
 ```
 
 **xyz:GOLD fair value:**
@@ -140,9 +140,9 @@ fair_value  = 4732.00 × 1.000156 / 0.99967
 
 **Binance fair value:**
 ```
-cum_funding = 0.0008 + 0.0006 + 0.0003 = 0.0017  (~17 bps)
-fair_value  = 4718.50 × 1.0017
-           ≈ $4,726.52
+cum_funding = 0.0004 + 0.00035 + 0.0003 + 0.00025 + 0.0002 + 0.00015 = 0.00165  (~16.5 bps)
+fair_value  = 4718.50 × 1.00165
+           ≈ $4,726.29
 ```
 
 **Difference: ~16.5 bps** — `xyz:GOLD` implies gold is higher than Binance implies.

@@ -72,7 +72,7 @@ PYTH_API = "https://benchmarks.pyth.network"
 class Config:
     hl_symbol: str = "xyz:GOLD"
     binance_symbol: str = "XAUUSDT"
-    binance_funding_interval_hours: int = 8
+    binance_funding_interval_hours: int = 4
     hl_funding_interval_hours: int = 1  # xyz:GOLD settles hourly
     baseline_lookback_hours: int = 72
 
