@@ -347,6 +347,11 @@ def build_funding_decay_curve(
     """
     Historical average Binance funding rate at each hours-to-reopen bucket.
     Used to project how funding decays from Friday night to Sunday afternoon.
+
+    Buckets by actual rounded hours-to-reopen (to nearest hour) rather than
+    rounding to interval boundaries, which avoids DST-induced bucket splitting
+    and thin-data buckets. The lookup in project_binance_remaining_funding
+    uses nearest-bucket matching to handle this.
     """
     bucket_rates: Dict[int, List[float]] = {}
     weekends_with_data = 0
@@ -360,10 +365,20 @@ def build_funding_decay_curve(
         weekends_with_data += 1
         for _, row in wk_funding.iterrows():
             h = max(0, (wk_end - row["timestamp"]).total_seconds() / 3600)
-            bucket = int(round(h / interval_hours) * interval_hours)
+            bucket = round(h)
             bucket_rates.setdefault(bucket, []).append(float(row["funding_rate"]))
     curve = {b: float(np.mean(r)) for b, r in bucket_rates.items()}
     return FundingDecayCurve(curve=curve, weekends_used=weekends_with_data)
+
+
+def _nearest_bucket(curve: Dict[int, float], target_h: int) -> Optional[float]:
+    """Find the curve value at the nearest available bucket to target_h."""
+    if not curve:
+        return None
+    if target_h in curve:
+        return curve[target_h]
+    closest = min(curve.keys(), key=lambda k: abs(k - target_h))
+    return curve[closest]
 
 
 def project_binance_remaining_funding(
@@ -374,24 +389,36 @@ def project_binance_remaining_funding(
     decay_curve: FundingDecayCurve,
     interval_hours: int = 8,
 ) -> Tuple[float, int]:
-    """Project cumulative Binance funding using historical decay curve."""
+    """Project cumulative Binance funding using historical decay curve.
+
+    Uses ratio scaling: for each future settlement, scale the current rate
+    by (historical_avg_at_future_bucket / historical_avg_at_current_bucket).
+    Falls back to flat projection if the current bucket's historical average
+    is near zero (within 1e-6), which prevents division blowups.
+    """
     future = [s for s in funding_settlement_times(as_of, reopen, interval_hours) if s > as_of]
     n = len(future)
     if n == 0:
         return 0.0, 0
 
-    cur_bucket = int(round(current_hours_to_reopen / interval_hours) * interval_hours)
-    cur_decay = decay_curve.curve.get(cur_bucket)
+    cur_bucket = round(current_hours_to_reopen)
+    cur_decay = _nearest_bucket(decay_curve.curve, cur_bucket)
 
-    if not decay_curve.curve or cur_decay is None or cur_decay == 0:
+    # Fall back to flat projection if curve is empty or current bucket is near zero
+    if not decay_curve.curve or cur_decay is None or abs(cur_decay) < 1e-6:
         return current_rate * n, n
 
     cumulative = 0.0
     for s in future:
         fh = max(0, (reopen - s).total_seconds() / 3600)
-        fb = int(round(fh / interval_hours) * interval_hours)
-        fd = decay_curve.curve.get(fb, cur_decay)
-        cumulative += current_rate * (fd / cur_decay)
+        fb = round(fh)
+        fd = _nearest_bucket(decay_curve.curve, fb)
+        if fd is None:
+            fd = cur_decay
+        # Clamp the ratio to prevent outlier buckets from blowing up
+        ratio = fd / cur_decay
+        ratio = max(-5.0, min(5.0, ratio))
+        cumulative += current_rate * ratio
     return cumulative, n
 
 
